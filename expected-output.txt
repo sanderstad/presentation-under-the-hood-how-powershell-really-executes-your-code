@@ -1,0 +1,311 @@
+=================== 00-Setup.ps1
+
+Version Path
+------- ----
+7.7.1   /usr/local/pwsh/pwsh
+7.4.13  /opt/ps-7.4.13/pwsh
+7.6.5   /opt/ps-7.6.5/pwsh
+
+Engine      : 7.7.1
+Runtime     : .NET 11.0.1
+Breakpoints : 0
+Cores       : 2
+
+=================== 01-Parser.ps1
+
+      Kind                                                          TokenFlags Text
+      ----                                                          ---------- ----
+   Generic                                                         CommandName Write-Output
+   Generic                                                                None 2+2
+      Semi                                                  ParseModeInvariant ;
+    Number                                                                None 2
+      Plus BinaryPrecedenceAdd, BinaryOperator, UnaryOperator, CanConstantFold +
+    Number                                                                None 2
+EndOfInput                                                  ParseModeInvariant 
+
+2+2
+4
+ScriptBlockAst  [{ 1..3 | ForEach-Object { $_ * 2 } }]
+  NamedBlockAst  [1..3 | ForEach-Object { $_ * 2 }]
+    PipelineAst  [1..3 | ForEach-Object { $_ * 2 }]
+      CommandExpressionAst  [1..3]
+        BinaryExpressionAst  [1..3]
+          ConstantExpressionAst  [1]
+          ConstantExpressionAst  [3]
+      CommandAst  [ForEach-Object { $_ * 2 }]
+        StringConstantExpressionAst  [ForEach-Object]
+        ScriptBlockExpressionAst  [{ $_ * 2 }]
+          ScriptBlockAst  [{ $_ * 2 }]
+            NamedBlockAst  [$_ * 2]
+              PipelineAst  [$_ * 2]
+                CommandExpressionAst  [$_ * 2]
+                  BinaryExpressionAst  [$_ * 2]
+                    VariableExpressionAst  [$_]
+                    ConstantExpressionAst  [2]
+Nothing ran. At line:2 char:12
++ if ($true) {
++            ~
+Missing closing '}' in statement block or type definition.
+
+Test                MedianMs Relative
+----                -------- --------
+Parse 4.9 KB module     0.71 1.0x
+
+=================== 02-AstAnalysis.ps1
+
+Line Smell                                                             Code
+---- -----                                                             ----
+  14 Pipeline inside a loop: setup and binding cost on every iteration $Orders | Where-Object { $_.CustomerId -eq $customer.Id } | ForEach-Object {
+  15 += in a loop: fine for numbers, O(n^2) for arrays and strings     $total += Get-LineTotal -Order $_
+  18 New-Object: use [type]::new() or [pscustomobject]@{}              New-Object psobject
+  19 Pipeline inside a loop: setup and binding cost on every iteration $row | Add-Member -MemberType NoteProperty -Name Customer -Value $customer.Nam
+                                                                       e
+  20 Pipeline inside a loop: setup and binding cost on every iteration $row | Add-Member -MemberType NoteProperty -Name Orders -Value $count
+  21 Pipeline inside a loop: setup and binding cost on every iteration $row | Add-Member -MemberType NoteProperty -Name Revenue -Value $total
+  22 += in a loop: fine for numbers, O(n^2) for arrays and strings     $report += $row
+
+=================== 03-Compiler.ps1
+Before first call : not compiled yet
+After call  1     : interpreted, slots: sum
+After call  2     : interpreted, slots: sum
+After call 31     : interpreted, slots: sum
+After call 32     : interpreted, slots: sum
+After call 33     : interpreted, slots: sum
+After call 34     : compiled to IL, slots: sum
+
+Test                      MedianMs Relative
+----                      -------- --------
+No Set-Variable              21.48 1.0x
+Set-Variable in dead code   101.15 4.7x
+
+Function    VariableSlots
+--------    -------------
+Get-SumFast sum, i
+Get-SumSlow (none)
+
+Test                       MedianMs Relative
+----                       -------- --------
+290 statements in the loop    15.44 1.0x
+310 statements in the loop    73.68 4.8x
+
+Same AST instance for identical text: True
+
+Test                         MedianMs Relative
+----                         -------- --------
+Same text, value as argument    18.65 1.0x
+New text every time            574.93 30.8x
+
+=================== 04-Binding.ps1
+DEBUG: 2026-12-22 10:39:30.2210 CommandDiscovery Information: 0 : Looking up command: Get-Date
+DEBUG: 2026-12-22 10:39:30.2318 CommandDiscovery Information: 0 : Cmdlet found: Get-Date  Microsoft.PowerShell.Commands.GetDateCommand
+DEBUG: 2026-12-22 10:39:30.2333 CommandDiscovery Information: 0 : Looking up command: Out-Null
+DEBUG: 2026-12-22 10:39:30.2334 CommandDiscovery Information: 0 : Cmdlet found: Out-Null  Microsoft.PowerShell.Commands.OutNullCommand
+DEBUG: 2026-12-22 10:39:30.2391 ParameterBinding Information: 0 : BIND NAMED cmd line args [Get-Item]
+DEBUG: 2026-12-22 10:39:30.2392 ParameterBinding Information: 0 :     BIND arg [/usr/local/pwsh] to parameter [Path]
+DEBUG: 2026-12-22 10:39:30.2393 ParameterBinding Information: 0 :         COERCE arg to [System.String[]]
+DEBUG: 2026-12-22 10:39:30.2393 ParameterBinding Information: 0 :             Trying to convert argument value from System.String to System.String[]
+DEBUG: 2026-12-22 10:39:30.2393 ParameterBinding Information: 0 :             ENCODING arg into collection
+DEBUG: 2026-12-22 10:39:30.2394 ParameterBinding Information: 0 :             Binding collection parameter Path: argument type [String], parameter type [System.String[]], collection type Array, element type [System.String], coerceElementType
+DEBUG: 2026-12-22 10:39:30.2395 ParameterBinding Information: 0 :             Creating array with element type [System.String] and 1 elements
+DEBUG: 2026-12-22 10:39:30.2395 ParameterBinding Information: 0 :             Argument type String is not IList, treating this as scalar
+DEBUG: 2026-12-22 10:39:30.2395 ParameterBinding Information: 0 :             Coercing scalar arg value to type System.String
+DEBUG: 2026-12-22 10:39:30.2396 ParameterBinding Information: 0 :             COERCE arg to [System.String]
+DEBUG: 2026-12-22 10:39:30.2396 ParameterBinding Information: 0 :                 Parameter and arg types the same, no coercion is needed.
+DEBUG: 2026-12-22 10:39:30.2396 ParameterBinding Information: 0 :             Adding scalar element of type String to array position 0
+DEBUG: 2026-12-22 10:39:30.2402 ParameterBinding Information: 0 :         BIND arg [System.String[]] to param [Path] SUCCESSFUL
+DEBUG: 2026-12-22 10:39:30.2404 ParameterBinding Information: 0 :     BIND arg [True] to parameter [Force]
+DEBUG: 2026-12-22 10:39:30.2404 ParameterBinding Information: 0 :         COERCE arg to [System.Management.Automation.SwitchParameter]
+DEBUG: 2026-12-22 10:39:30.2404 ParameterBinding Information: 0 :             Parameter and arg types the same, no coercion is needed.
+DEBUG: 2026-12-22 10:39:30.2411 ParameterBinding Information: 0 :         BIND arg [True] to param [Force] SUCCESSFUL
+DEBUG: 2026-12-22 10:39:30.2412 ParameterBinding Information: 0 : BIND POSITIONAL cmd line args [Get-Item]
+DEBUG: 2026-12-22 10:39:30.2412 ParameterBinding Information: 0 : BIND cmd line args to DYNAMIC parameters.
+DEBUG: 2026-12-22 10:39:30.2418 ParameterBinding Information: 0 :     DYNAMIC parameter object: [Microsoft.PowerShell.Commands.FileSystemProviderGetItemDynamicParameters]
+DEBUG: 2026-12-22 10:39:30.2419 ParameterBinding Information: 0 : MANDATORY PARAMETER CHECK on cmdlet [Get-Item]
+DEBUG: 2026-12-22 10:39:30.2420 ParameterBinding Information: 0 : BIND NAMED cmd line args [Out-Null]
+DEBUG: 2026-12-22 10:39:30.2420 ParameterBinding Information: 0 : BIND POSITIONAL cmd line args [Out-Null]
+DEBUG: 2026-12-22 10:39:30.2423 ParameterBinding Information: 0 : MANDATORY PARAMETER CHECK on cmdlet [Out-Null]
+DEBUG: 2026-12-22 10:39:30.2423 ParameterBinding Information: 0 : CALLING BeginProcessing
+DEBUG: 2026-12-22 10:39:30.2423 ParameterBinding Information: 0 : CALLING BeginProcessing
+DEBUG: 2026-12-22 10:39:30.2424 ParameterBinding Information: 0 : CALLING ProcessRecord
+DEBUG: 2026-12-22 10:39:30.2439 ParameterBinding Information: 0 :     BIND PIPELINE object to parameters: [Out-Null]
+DEBUG: 2026-12-22 10:39:30.2440 ParameterBinding Information: 0 :         PIPELINE object TYPE = [System.IO.DirectoryInfo]
+DEBUG: 2026-12-22 10:39:30.2441 ParameterBinding Information: 0 :         RESTORING pipeline parameter's original values
+DEBUG: 2026-12-22 10:39:30.2441 ParameterBinding Information: 0 :         Parameter [InputObject] PIPELINE INPUT ValueFromPipeline NO COERCION
+DEBUG: 2026-12-22 10:39:30.2444 ParameterBinding Information: 0 :         BIND arg [/usr/local/pwsh] to parameter [InputObject]
+DEBUG: 2026-12-22 10:39:30.2445 ParameterBinding Information: 0 :             BIND arg [/usr/local/pwsh] to param [InputObject] SUCCESSFUL
+DEBUG: 2026-12-22 10:39:30.2446 ParameterBinding Information: 0 :     MANDATORY PARAMETER CHECK on cmdlet [Out-Null]
+DEBUG: 2026-12-22 10:39:30.2446 ParameterBinding Information: 0 :     CALLING ProcessRecord
+DEBUG: 2026-12-22 10:39:30.2447 ParameterBinding Information: 0 : CALLING EndProcessing
+DEBUG: 2026-12-22 10:39:30.2448 ParameterBinding Information: 0 : CALLING EndProcessing
+Set = ByProperty, Length = 10
+DEBUG: 2026-12-22 10:39:30.2597 ParameterBinding Information: 0 : BIND NAMED cmd line args [Test-PipelineBinding]
+DEBUG: 2026-12-22 10:39:30.2598 ParameterBinding Information: 0 : BIND POSITIONAL cmd line args [Test-PipelineBinding]
+DEBUG: 2026-12-22 10:39:30.2599 ParameterBinding Information: 0 : MANDATORY PARAMETER CHECK on cmdlet [Test-PipelineBinding]
+DEBUG: 2026-12-22 10:39:30.2599 ParameterBinding Information: 0 :     BIND arg [] to parameter [When]
+DEBUG: 2026-12-22 10:39:30.2600 ParameterBinding Information: 0 :         Executing DATA GENERATION metadata: [System.Management.Automation.ArgumentTypeConverterAttribute]
+DEBUG: 2026-12-22 10:39:30.2600 ParameterBinding Information: 0 :             result returned from DATA GENERATION: 
+DEBUG: 2026-12-22 10:39:30.2601 ParameterBinding Information: 0 :         BIND arg [] to param [When] SUCCESSFUL
+DEBUG: 2026-12-22 10:39:30.2601 ParameterBinding Information: 0 :     BIND arg [0] to parameter [Length]
+DEBUG: 2026-12-22 10:39:30.2602 ParameterBinding Information: 0 :         Executing DATA GENERATION metadata: [System.Management.Automation.ArgumentTypeConverterAttribute]
+DEBUG: 2026-12-22 10:39:30.2602 ParameterBinding Information: 0 :             result returned from DATA GENERATION: 0
+DEBUG: 2026-12-22 10:39:30.2603 ParameterBinding Information: 0 :         COERCE arg to [System.Int32]
+DEBUG: 2026-12-22 10:39:30.2603 ParameterBinding Information: 0 :             Parameter and arg types the same, no coercion is needed.
+DEBUG: 2026-12-22 10:39:30.2604 ParameterBinding Information: 0 :         BIND arg [0] to param [Length] SUCCESSFUL
+DEBUG: 2026-12-22 10:39:30.2604 ParameterBinding Information: 0 : CALLING BeginProcessing
+DEBUG: 2026-12-22 10:39:30.2605 ParameterBinding Information: 0 : BIND PIPELINE object to parameters: [Test-PipelineBinding]
+DEBUG: 2026-12-22 10:39:30.2605 ParameterBinding Information: 0 :     PIPELINE object TYPE = [System.String]
+DEBUG: 2026-12-22 10:39:30.2606 ParameterBinding Information: 0 :     RESTORING pipeline parameter's original values
+DEBUG: 2026-12-22 10:39:30.2606 ParameterBinding Information: 0 :     Parameter [When] PIPELINE INPUT ValueFromPipeline NO COERCION
+DEBUG: 2026-12-22 10:39:30.2608 ParameterBinding Information: 0 :     BIND arg [2027-01-15] to parameter [When]
+DEBUG: 2026-12-22 10:39:30.2608 ParameterBinding Information: 0 :         Executing DATA GENERATION metadata: [System.Management.Automation.ArgumentTypeConverterAttribute]
+DEBUG: 2026-12-22 10:39:30.2608 ParameterBinding Information: 0 :             result returned from DATA GENERATION: 2027-01-15
+DEBUG: 2026-12-22 10:39:30.2609 ParameterBinding Information: 0 :         BIND arg [2027-01-15] to param [When] SKIPPED
+DEBUG: 2026-12-22 10:39:30.2609 ParameterBinding Information: 0 :     Parameter [Length] PIPELINE INPUT ValueFromPipelineByPropertyName NO COERCION
+DEBUG: 2026-12-22 10:39:30.2611 ParameterBinding Information: 0 :     BIND arg [10] to parameter [Length]
+DEBUG: 2026-12-22 10:39:30.2612 ParameterBinding Information: 0 :         Executing DATA GENERATION metadata: [System.Management.Automation.ArgumentTypeConverterAttribute]
+DEBUG: 2026-12-22 10:39:30.2612 ParameterBinding Information: 0 :             result returned from DATA GENERATION: 10
+DEBUG: 2026-12-22 10:39:30.2612 ParameterBinding Information: 0 :         BIND arg [10] to param [Length] SUCCESSFUL
+DEBUG: 2026-12-22 10:39:30.2613 ParameterBinding Information: 0 : MANDATORY PARAMETER CHECK on cmdlet [Test-PipelineBinding]
+DEBUG: 2026-12-22 10:39:30.2613 ParameterBinding Information: 0 : CALLING ProcessRecord
+DEBUG: 2026-12-22 10:39:30.2619 ParameterBinding Information: 0 : CALLING EndProcessing
+Set = ByProperty, Length = 10
+DEBUG: 2026-12-22 10:39:30.5866 MethodInvocation Information: 0 : Invoking method: string[] Split(string separator, System.StringSplitOptions options = System.StringSplitOptions.None)
+a
+b
+c
+
+Test              MedianMs Relative
+----              -------- --------
+Inline expression     9.65 1.0x
+Simple function     234.97 24.3x
+Advanced function   337.88 35.0x
+
+=================== 05-Pipeline.ps1
+[A] begin
+[B] begin
+[A] process 1
+[B] process 1
+[A] process 2
+[B] process 2
+[A] end
+[B] end
+Commands nested on the .NET stack: 1, total frames: 40
+Commands nested on the .NET stack: 4, total frames: 70
+--- streaming
+[Producer] begin
+[Producer] process 1
+1
+[Producer] process 2
+2
+--- parentheses collect first
+[Producer] begin
+[Producer] process 1
+[Producer] process 2
+[Producer] process 3
+[Producer] process 4
+[Producer] process 5
+[Producer] end
+1
+2
+open connection
+1
+close in clean (always)
+2 items: Object[]
+1 item : Int32
+@()    : Object[]
+
+Test              MedianMs Relative
+----              -------- --------
+foreach statement    10.36 1.0x
+& { process { } }    61.71 6.0x
+filter               64.04 6.2x
+.ForEach() method   231.50 22.4x
+ForEach-Object      242.76 23.4x
+
+=================== 06-CostModel.ps1
+Still a copy: same reference = False, old length = 3
+  5000 items:     63.0 ms, gen 2 collections: 0
+ 10000 items:     89.9 ms, gen 2 collections: 0
+ 11000 items:    131.3 ms, gen 2 collections: 10
+ 20000 items:  1,271.4 ms, gen 2 collections: 358
+ 40000 items:  7,722.8 ms, gen 2 collections: 1826
+
+Test               MedianMs Relative
+----               -------- --------
+List[object].Add()     1.62 1.0x
+Assign loop output     2.02 1.2x
+Array +=            1754.14 1,083.9x
+
+Test                          MedianMs Relative
+----                          -------- --------
+Operator on the array             1.99 1.0x
+One pipeline, 2000 objects       39.10 19.7x
+2000 pipelines, 1 object each   137.77 69.3x
+
+Test                    MedianMs Relative
+----                    -------- --------
+Hashtable index             0.79 1.0x
+foreach + if per lookup    53.93 68.7x
+Where-Object per lookup  1141.62 1,454.3x
+
+Test                 MedianMs Relative
+----                 -------- --------
+[pscustomobject]@{}     40.12 1.0x
+New-Object -Property   294.56 7.3x
+Add-Member             540.70 13.5x
+
+=================== 07-FixTheScript.ps1
+# Typical script that "used to be fine". Returns revenue per customer.
+param($Customers, $Orders)
+
+function Get-LineTotal {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)] $Order)
+    $Order.Quantity * $Order.Price
+}
+
+$report = @()
+foreach ($customer in $Customers) {
+    $total = 0
+    $count = 0
+    $Orders | Where-Object { $_.CustomerId -eq $customer.Id } | ForEach-Object {
+        $total += Get-LineTotal -Order $_
+        $count++
+    }
+    $row = New-Object psobject
+    $row | Add-Member -MemberType NoteProperty -Name Customer -Value $customer.Name
+    $row | Add-Member -MemberType NoteProperty -Name Orders -Value $count
+    $row | Add-Member -MemberType NoteProperty -Name Revenue -Value $total
+    $report += $row
+}
+$report
+First, cold run: 5,035 ms
+
+Test                   MedianMs Relative
+----                   -------- --------
+C: one pass, hashtable     2.87 1.0x
+A: original             1939.12 675.9x
+B: only += replaced     1974.09 688.1x
+
+Identical output: True
+=================== 08-CompareEngines.ps1
+Running in 7.4.13 ...
+Running in 7.6.5 ...
+Running in 7.7.1 ...
+
+Test                          7.4.13  7.6.5  7.7.1
+----                          ------  -----  -----
+List.Add (50k)                  3.86   2.18   2.86
+Tight loop (300k iterations)   26.68  22.99  23.17
+Out-Null in loop (20k)         47.62  36.51  44.55
+Group-Object (10k)            119.81 130.21 123.00
+ForEach-Object (50k)          169.62 314.69 245.28
+Function call (20k)           236.47 231.21 247.32
+Where-Object (50k)            434.60 238.76 247.21
+Array += (10k)               1141.33  69.35  71.31
+
+Test                    MedianMs Relative
+----                    -------- --------
+Method:   $s.Contains()    15.12 1.0x
+Operator: -like            61.69 4.1x
+
